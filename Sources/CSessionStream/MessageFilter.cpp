@@ -3,6 +3,10 @@
 #include <simdjson.h>
 using namespace simdjson;
 
+extern "C" int sd_contains(const char *bytes, size_t length, const char *needle, size_t needle_length) {
+    return std::string_view(bytes, length).find(std::string_view(needle, needle_length)) != std::string_view::npos;
+}
+
 extern "C" void *sd_filter_create() {
     return new (std::nothrow) dom::parser();
 }

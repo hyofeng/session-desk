@@ -1,5 +1,9 @@
 import Foundation
+#if os(Windows)
+import CSessionStream
+#else
 import SQLite3
+#endif
 
 // 每次扫描或写事务独占一个连接，绝不创建缺失的客户端数据库。
 final class Database {
@@ -12,7 +16,7 @@ final class Database {
         var connection: OpaquePointer?
         let flags = (writing ? SQLITE_OPEN_READWRITE : SQLITE_OPEN_READONLY) | SQLITE_OPEN_URI | SQLITE_OPEN_NOFOLLOW
         let hasJournal = ["-wal", "-journal", "-shm"].contains {
-            FileManager.default.fileExists(atPath: url.path + $0)
+            FileManager.default.fileExists(atPath: url.diskPath + $0)
         }
         // 空闲的 WAL 库没有共享内存时，避免只读浏览在源目录创建 -shm。
         let uri = !writing && !hasJournal ? url.absoluteString + "?immutable=1" : url.absoluteString

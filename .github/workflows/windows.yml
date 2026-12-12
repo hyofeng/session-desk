@@ -1,0 +1,35 @@
+name: Windows
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Swift 6.4.3
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.3-release
+          swift-build: 6.4.3-RELEASE
+      - name: Install pinned Codex for isolated CLI integration tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $cli = Join-Path $env:RUNNER_TEMP 'codex-cli'
+          New-Item -ItemType Directory -Path $cli | Out-Null
+          $bin = Join-Path $cli 'codex.exe'
+          Invoke-WebRequest -Uri 'https://github.com/openai/codex/releases/download/rust-v0.177.3/codex-x86_64-pc-windows-msvc.exe' -OutFile $bin
+          if ((Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash -ne '93964f27dbf1e66e88abb933a8dc31e8e8985228ed3a12d001edff8753d082c2') {
+            throw 'Codex SHA-256 check failed'
+          }
+          $cli | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_PATH
+      - name: Build and test native core
+        shell: pwsh
+        run: ./Scripts/windows-core.ps1 -Test

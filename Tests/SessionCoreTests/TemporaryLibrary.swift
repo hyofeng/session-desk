@@ -9,7 +9,11 @@ final class TemporaryLibrary {
 
     init() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "SessionDesk-\(UUID().uuidString)")
+        #if os(Windows)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        #else
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        #endif
         locations = Locations(home: root)
         library = SessionLibrary(locations: locations)
     }
@@ -92,10 +96,10 @@ final class TemporaryLibrary {
             INSERT INTO threads (id, rollout_path, created_at, updated_at, source, model_provider, cwd, title,
             sandbox_policy, approval_mode, cli_version, first_user_message, archived) VALUES (
             ?,?,1,2,'cli','openai',?,'测试对话','{"type":"disabled"}','never','0.145.0','第一条提问',?)
-            """, [id, path.path, home.path, archived ? "1" : "0"])
+            """, [id, path.diskPath, home.diskPath, archived ? "1" : "0"])
         if compressed {
-            let bin = try #require(["/opt/homebrew/bin/zstd", "/usr/local/bin/zstd"].first { FileManager.default.isExecutableFile(atPath: $0) })
-            let result = try runCommand(URL(filePath: bin), ["-q", "--rm", path.path], locations: locations)
+            let bin = try #require(installedTool("zstd"))
+            let result = try runCommand(bin, ["-q", "--rm", path.diskPath], locations: locations)
             try #require(result.status == 0)
             return path.appendingPathExtension("zst")
         }

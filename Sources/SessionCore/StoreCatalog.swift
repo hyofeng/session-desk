@@ -37,7 +37,10 @@ func directories(_ base: URL) throws -> [URL] {
 }
 
 func validComponent(_ id: String) -> Bool {
-    !id.isEmpty && id != "." && id != ".." && !id.contains("/") && !id.contains("\\") &&
+    #if os(Windows)
+    if id.contains(":") || id.hasSuffix(".") || id.hasSuffix(" ") { return false }
+    #endif
+    return !id.isEmpty && id != "." && id != ".." && !id.contains("/") && !id.contains("\\") &&
         !id.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
 }
 
@@ -171,7 +174,7 @@ extension Locations {
                                        edition: edition, archived: archived, dependencies: dependencies))
         }
         func db(_ path: URL, root: URL) throws {
-            try add(path, under: root, kind: .database, other: [URL(filePath: path.path + "-wal")])
+            try add(path, under: root, kind: .database, other: [URL(filePath: path.diskPath + "-wal")])
         }
         func jsonLines(_ root: URL) throws -> [URL] {
             try files(in: root, depth: 1) { $0.pathExtension == "jsonl" }

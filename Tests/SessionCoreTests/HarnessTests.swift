@@ -15,17 +15,17 @@ private func one(_ provider: Provider, _ env: TemporaryLibrary) async throws -> 
     #expect(Provider.allCases.count == 19)
     #expect(Set(Provider.allCases.filter { !$0.canDelete }) == [.mcode, .dsh, .copilot, .workbuddy, .codebuddy, .qoder, .zcode])
     let windows = Locations(home: env.home, platform: .windows)
-    #expect(windows.desktop.path.hasSuffix("AppData/Roaming/Claude/claude-code-sessions"))
-    #expect(windows.hermes.path.hasSuffix("AppData/Local/hermes"))
+    #expect(windows.desktop == env.home.appending(path: "AppData/Roaming/Claude/claude-code-sessions"))
+    #expect(windows.hermes == env.home.appending(path: "AppData/Local/hermes"))
     let configured = Locations(home: env.home, environment: [
         "DSH_HOME": "~/storage/dsh", "PI_PROFILE": "work", "KIMI_CODE_HOME": "~/kimi-data",
         "XDG_DATA_HOME": "~/local-data", "QODERCN_CONFIG_DIR": "~/qoder-local",
     ])
     #expect(try configured.paths(for: .dsh).first?.path == env.home.appending(path: "storage/dsh/sessions").path)
-    #expect(try configured.paths(for: .omp).first?.path.hasSuffix(".omp/profiles/work/agent/sessions") == true)
+    #expect(try configured.paths(for: .omp).first == env.home.appending(path: ".omp/profiles/work/agent/sessions"))
     #expect(configured.kimi.path.hasSuffix("kimi-data"))
-    #expect(configured.openCodeDB.path.hasSuffix("local-data/opencode/opencode.db"))
-    #expect(try configured.paths(for: .qoder).last?.path.hasSuffix("qoder-local/projects") == true)
+    #expect(configured.openCodeDB == env.home.appending(path: "local-data/opencode/opencode.db"))
+    #expect(try configured.paths(for: .qoder).last == env.home.appending(path: "qoder-local/projects"))
     let relative = Locations(home: env.home, environment: ["PI_CODING_AGENT_SESSION_DIR": "../ambiguous"])
     #expect(throws: LibraryError.self) { try relative.paths(for: .pi) }
 }

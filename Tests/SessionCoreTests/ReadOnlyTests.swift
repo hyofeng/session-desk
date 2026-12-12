@@ -88,8 +88,8 @@ import Testing
     ]
     try env.write([["type": "session", "id": "old"]], to: folder.appending(path: "session.v2.jsonl"))
     let source = try env.write(data, to: folder.appending(path: "session.v10.jsonl"))
-    let bin = try #require(["/opt/homebrew/bin/zstd", "/usr/local/bin/zstd"].first { FileManager.default.isExecutableFile(atPath: $0) })
-    let result = try runCommand(URL(filePath: bin), ["-q", source.path, "-o", source.path + ".zstd"], locations: env.locations)
+    let bin = try #require(installedTool("zstd"))
+    let result = try runCommand(bin, ["-q", source.diskPath, "-o", source.diskPath + ".zstd"], locations: env.locations)
     try #require(result.status == 0)
     let scan = try await env.library.scan()
     let row = try #require(scan.sessions.first)

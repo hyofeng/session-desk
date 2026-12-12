@@ -184,5 +184,14 @@ struct CodexCatalog {
 }
 
 extension String {
-    var removingZstd: String { hasSuffix(".zst") ? String(dropLast(4)) : self }
+    var removingZstd: String {
+        #if os(Windows)
+        var name = replacingOccurrences(of: "\\", with: "/").lowercased()
+        if name.hasPrefix("//?/") { name.removeFirst(4) }
+        if name.hasPrefix("/"), name.dropFirst(2).first == ":" { name.removeFirst() }
+        #else
+        let name = self
+        #endif
+        return name.hasSuffix(".zst") ? String(name.dropLast(4)) : name
+    }
 }

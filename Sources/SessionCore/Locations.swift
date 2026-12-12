@@ -2,13 +2,23 @@ import Foundation
 
 /// 数据目录与磁盘记录的解析分开。测试用的 home 不继承运行进程的覆盖路径。
 public struct Locations: Sendable {
-    public enum Platform: Sendable { case macOS, windows }
+    public enum Platform: Sendable {
+        case macOS, windows
+
+        public static var current: Self {
+            #if os(Windows)
+            .windows
+            #else
+            .macOS
+            #endif
+        }
+    }
     public let home: URL
     public let codex: URL
     private let platform: Platform
     private let overrides: [String: String]
 
-    public init(home: URL, codexHome: URL? = nil, platform: Platform = .macOS, environment: [String: String] = [:]) {
+    public init(home: URL, codexHome: URL? = nil, platform: Platform = .current, environment: [String: String] = [:]) {
         let base = Self.physicalRoot(home)
         self.home = base
         self.platform = platform
@@ -26,19 +36,34 @@ public struct Locations: Sendable {
     ]
 
     public static var current: Self {
-        Self(home: FileManager.default.homeDirectoryForCurrentUser, environment: ProcessInfo.processInfo.environment)
+        let environment = ProcessInfo.processInfo.environment
+        #if os(Windows)
+        if let profile = environment["USERPROFILE"], !profile.isEmpty {
+            return Self(home: URL(filePath: profile, directoryHint: .isDirectory), environment: environment)
+        }
+        #endif
+        return Self(home: FileManager.default.homeDirectoryForCurrentUser, environment: environment)
     }
 
     private static func physicalRoot(_ url: URL) -> URL {
+        #if os(Windows)
+        return url.standardizedFileURL
+        #else
         if let path = try? url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath {
             return URL(filePath: path, directoryHint: .isDirectory)
         }
         return url
+        #endif
     }
 
     private static func absolute(_ string: String, home: URL) -> URL? {
         if string.hasPrefix("~/") { return home.appending(path: String(string.dropFirst(2))) }
+        #if os(Windows)
+        if string.hasPrefix("~\\") { return home.appending(path: String(string.dropFirst(2))) }
+        guard string.firstMatch(of: /^[A-Za-z]:[\\\/]/) != nil else { return nil }
+        #else
         guard (string as NSString).isAbsolutePath else { return nil }
+        #endif
         return URL(filePath: string)
     }
 

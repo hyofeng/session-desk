@@ -1,5 +1,7 @@
 import CSessionStream
+#if canImport(Darwin)
 import Darwin
+#endif
 import Foundation
 
 typealias Object = [String: Any]
@@ -33,30 +35,74 @@ func jsonObject(_ data: Data) throws -> Object {
     return value
 }
 
+extension URL {
+    package var diskPath: String {
+        #if os(Windows)
+        var result = path.replacingOccurrences(of: "/", with: "\\")
+        if result.first == "\\", result.dropFirst().dropFirst().first == ":" { result.removeFirst() }
+        return result
+        #else
+        path
+        #endif
+    }
+
+    func isInside(_ root: URL) -> Bool {
+        #if os(Windows)
+        let base = root.diskPath
+        guard base.count > 3, !base.hasSuffix("\\"), !base.hasPrefix("\\\\") else { return false }
+        return diskPath.hasPrefix(base + "\\")
+        #else
+        return root.path != "/" && path.hasPrefix(root.path + "/")
+        #endif
+    }
+}
+
 struct FileStamp: Equatable, Sendable {
-    let device: Int32
+    enum Kind: Sendable { case regular, directory, link, other }
+    let device: UInt64
     let inode: UInt64
     let size: Int64
-    let modified: Int
-    let changed: Int
-    let kind: mode_t
+    let modified: Int64
+    let changed: Int64
+    let kind: Kind
 
     var date: Date { Date(timeIntervalSince1970: Double(modified) / 1e9) }
-    var regular: Bool { kind == S_IFREG }
-    var directory: Bool { kind == S_IFDIR }
+    var regular: Bool { kind == .regular }
+    var directory: Bool { kind == .directory }
 
     static func read(_ url: URL) throws -> FileStamp? {
+        #if os(Windows)
+        var info = SDWindowsStamp()
+        let result = sd_windows_stamp(url.diskPath, &info)
+        if result == 1 { return nil }
+        guard result == 0 else { throw LibraryError("无法检查 \(url.diskPath)（Windows \(-result)）") }
+        let kind: Kind = switch info.kind {
+        case 1: .regular
+        case 2: .directory
+        case 3: .link
+        default: .other
+        }
+        return FileStamp(device: info.volume, inode: info.index, size: info.size, modified: info.modified,
+                         changed: info.changed, kind: kind)
+        #else
         var s = stat()
         guard lstat(url.path, &s) == 0 else {
             if errno == ENOENT { return nil }
             throw LibraryError("无法检查 \(url.path)（\(String(cString: strerror(errno)))）")
         }
+        let kind: Kind = switch s.st_mode & S_IFMT {
+        case S_IFREG: .regular
+        case S_IFDIR: .directory
+        case S_IFLNK: .link
+        default: .other
+        }
         return FileStamp(
-            device: s.st_dev, inode: s.st_ino, size: s.st_size,
-            modified: s.st_mtimespec.tv_sec * 1_000_000_000 + s.st_mtimespec.tv_nsec,
-            changed: s.st_ctimespec.tv_sec * 1_000_000_000 + s.st_ctimespec.tv_nsec,
-            kind: s.st_mode & S_IFMT
+            device: UInt64(UInt32(bitPattern: s.st_dev)), inode: s.st_ino, size: s.st_size,
+            modified: Int64(s.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(s.st_mtimespec.tv_nsec),
+            changed: Int64(s.st_ctimespec.tv_sec) * 1_000_000_000 + Int64(s.st_ctimespec.tv_nsec),
+            kind: kind
         )
+        #endif
     }
 
     static func file(_ url: URL) throws -> FileStamp {
@@ -69,7 +115,7 @@ struct FileStamp: Equatable, Sendable {
 
 // 使用相对文件名保留根目录的写法。URL 枚举会把 /var 改成 /private/var。
 func children(of directory: URL) throws -> [URL] {
-    try FileManager.default.contentsOfDirectory(atPath: directory.path).map { directory.appending(component: $0) }
+    try FileManager.default.contentsOfDirectory(atPath: directory.diskPath).map { directory.appending(component: $0) }
 }
 
 func files(in root: URL, depth: Int = .max, matching: (URL) -> Bool) throws -> [URL] {
@@ -94,7 +140,7 @@ func files(in root: URL, depth: Int = .max, matching: (URL) -> Bool) throws -> [
 
 // 所有可变路径均由已扫描的目录和完整 UUID 产生。写入前逐层排除符号链接。
 func checkPath(_ url: URL, under root: URL) throws {
-    guard url.path.hasPrefix(root.path + "/"), root.path != "/",
+    guard url.isInside(root),
           !url.pathComponents.contains("..") else {
         throw LibraryError("操作范围超出了会话目录")
     }
@@ -102,7 +148,10 @@ func checkPath(_ url: URL, under root: URL) throws {
     // 根目录本身可能位于链接后的路径中，例如 ~/.pi 是链接而 sessions 是实体目录。
     // 只信任初始化时规范化过的显式根目录，检查其余每一级路径。
     while cursor.path != "/" {
-        if let stamp = try FileStamp.read(cursor), stamp.kind == S_IFLNK {
+        #if os(Windows)
+        if cursor.diskPath.count <= 3 && cursor.diskPath.contains(":") { break }
+        #endif
+        if let stamp = try FileStamp.read(cursor), stamp.kind == .link {
             throw LibraryError("操作路径含有符号链接\n\(cursor.path)")
         }
         let previous = cursor.path
@@ -111,23 +160,23 @@ func checkPath(_ url: URL, under root: URL) throws {
     }
 }
 
-// fgetln 的字节只在当前回调内有效。仅为需要解析的记录复制数据。
+// 跨平台行读取器复用缓冲区，只为需要解析的记录复制字节。
 func readLines(
     _ file: URL, endByte: Int? = nil, endOrdinal: Int? = nil,
     containing markers: [String] = [], messagesOnly: Bool = false, compressedLimit: Int = .max,
     _ body: (Data, Int) throws -> Bool
 ) throws {
-    guard let stream = sd_open(file.path, ["zst", "zstd"].contains(file.pathExtension) ? 1 : 0, compressedLimit) else {
+    guard let stream = sd_open(file.diskPath, ["zst", "zstd"].contains(file.pathExtension) ? 1 : 0, compressedLimit) else {
         throw LibraryError("无法打开 \(file.path)")
     }
-    defer { fclose(stream) }
+    defer { sd_close(stream) }
     let filter = messagesOnly ? sd_filter_create() : nil
     if messagesOnly && filter == nil { throw LibraryError("无法分配消息解析器") }
     defer { if let filter { sd_filter_destroy(filter) } }
     var length = 0
     var count = 0
     var offset = 0
-    while let pointer = fgetln(stream, &length) {
+    while let pointer = sd_next_line(stream, &length) {
         try Task.checkCancellation()
         if let endOrdinal, count >= endOrdinal { break }
         if let endByte, offset >= endByte { break }
@@ -137,11 +186,15 @@ func readLines(
         if let filter, sd_filter_keep(filter, pointer, length) == 0 { continue }
         if !markers.isEmpty,
             !markers.contains(where: { marker in
-                marker.withCString { memmem(pointer, length, $0, marker.utf8.count) != nil }
+                marker.withCString { sd_contains(pointer, length, $0, marker.utf8.count) != 0 }
             }) { continue }
+        #if canImport(ObjectiveC)
         if try !autoreleasepool(invoking: { try body(Data(bytes: pointer, count: length), count) }) { return }
+        #else
+        if try !body(Data(bytes: pointer, count: length), count) { return }
+        #endif
     }
-    guard ferror(stream) == 0 else { throw LibraryError("读取或解压失败\n\(file.path)") }
+    guard sd_read_failed(stream) == 0 else { throw LibraryError("读取或解压失败\n\(file.path)") }
     if let endByte, endByte != offset { throw LibraryError("缺少部分历史记录") }
     if let endOrdinal, endOrdinal != count { throw LibraryError("历史条数与索引不一致") }
 }

@@ -71,7 +71,7 @@ extension DeletionPlan {
                     }
                     let messageRoot = store.root.appending(path: "message").appending(component: id)
                     if try FileStamp.read(messageRoot) != nil { targets.append(messageRoot) }
-                    for message in store.dependencies where message.path.hasPrefix(messageRoot.path + "/") {
+                    for message in store.dependencies where message.isInside(messageRoot) {
                         let messageID = message.deletingPathExtension().lastPathComponent
                         guard validComponent(messageID) else { throw LibraryError("OpenCode 消息 ID 无效") }
                         let parts = store.root.appending(path: "part").appending(component: messageID)
@@ -113,7 +113,7 @@ extension DeletionPlan {
                 let index = directory.appending(path: "sessions.json")
                 guard let expected = shared[index] else { continue }
                 let idsToRemove = Set(ids.map(\.value))
-                let paths = Set(ids.compactMap { selected[$0]?.file.path })
+                let paths = Set(ids.compactMap { selected[$0]?.file.diskPath })
                 let original = try jsonObject(Data(contentsOf: index))
                 let kept = original.filter { _, value in
                     guard let entry = value as? Object else { return true }

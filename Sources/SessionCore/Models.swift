@@ -1,4 +1,8 @@
+#if os(Windows)
+import CSessionStream
+#else
 import CryptoKit
+#endif
 import Foundation
 
 public struct SessionID: Hashable, Sendable, Comparable {
@@ -10,9 +14,21 @@ public struct SessionID: Hashable, Sendable, Comparable {
     var hasSource: Bool { !source.isEmpty }
 
     public init(_ provider: Provider, _ value: String, source: URL? = nil) {
-        self.source = source.map { Data(SHA256.hash(data: Data($0.path.utf8))).base64EncodedString() } ?? ""
+        self.source = source.map(Self.fingerprint) ?? ""
         self.provider = provider
         self.value = value
+    }
+
+    private static func fingerprint(_ url: URL) -> String {
+        #if os(Windows)
+        let path = url.diskPath
+        var digest = [UInt8](repeating: 0, count: 32)
+        let ok = path.withCString { sd_windows_hash($0, path.utf8.count, &digest) }
+        precondition(ok == 1, "Windows SHA-256 unavailable")
+        return Data(digest).base64EncodedString()
+        #else
+        return Data(SHA256.hash(data: Data(url.path.utf8))).base64EncodedString()
+        #endif
     }
 
     public var storageKey: String { provider.rawValue + ":" + value + (source.isEmpty ? "" : ":" + source) }
@@ -72,7 +88,7 @@ public struct Session: Identifiable, Equatable, Sendable {
     public var resumeCommand: String? { client.resumeCommand(for: self) }
 
     public var projectName: String {
-        project.isEmpty ? "未标记项目" : (project as NSString).lastPathComponent
+        project.isEmpty ? "未标记项目" : (project.replacingOccurrences(of: "\\", with: "/") as NSString).lastPathComponent
     }
 
     public var displayTitle: String {

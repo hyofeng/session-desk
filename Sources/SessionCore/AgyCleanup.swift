@@ -1,5 +1,9 @@
 import Foundation
+#if os(Windows)
+import CSessionStream
+#else
 import Darwin
+#endif
 
 // 仅定位原生 protobuf map 的长度字段。保留的条目逐字节透传，不重新编码未知字段。
 private struct SummaryFields {
@@ -87,24 +91,40 @@ extension DeletionPlan {
     }
 
     func deleteAgy(_ locations: Locations) throws {
+        #if os(Windows)
+        var locks = [UnsafeMutableRawPointer]()
+        defer { for handle in locks { sd_windows_unlock(handle) } }
+        #else
         var locks = [Int32]()
         defer { for fd in locks { close(fd) } }
+        #endif
         for id in agyIDs {
             let path = locations.agy.appending(path: "presence/\(id).lock")
             guard try FileStamp.read(path) == stamps[path] else { throw LibraryError("Antigravity 占用状态已变化") }
             guard stamps[path] != nil else { continue }
+            #if os(Windows)
+            guard let handle = sd_windows_lock(path.diskPath) else {
+                throw LibraryError("Antigravity 正在使用该会话，或无法取得文件锁。")
+            }
+            locks.append(handle)
+            #else
             let fd = open(path.path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
             guard fd >= 0 else { throw LibraryError("无法打开 Antigravity 占用锁") }
             locks.append(fd)
             guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
                 throw LibraryError("Antigravity 正在使用该会话，请先正常关闭对应对话。")
             }
+            #endif
         }
         let updates = try agyChanges(locations)
         var staged = [URL: URL]()
         defer { for file in staged.values { try? FileManager.default.removeItem(at: file) } }
         for (source, bytes) in updates {
             let temp = source.deletingLastPathComponent().appending(path: ".session-desk-\(UUID().uuidString)")
+            #if os(Windows)
+            try bytes.write(to: temp, options: .withoutOverwriting)
+            staged[source] = temp
+            #else
             guard FileManager.default.createFile(atPath: temp.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
                 throw LibraryError("无法准备 Antigravity 索引更新")
             }
@@ -114,6 +134,7 @@ extension DeletionPlan {
             if let mode = attrs[.posixPermissions] {
                 try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: temp.path)
             }
+            #endif
         }
         let targets = [(locations.agy, agyIDs), (locations.ide, mirrorIDs)]
         var databases = [Database]()
@@ -140,7 +161,12 @@ extension DeletionPlan {
             }
         }
         for (url, temp) in staged {
-            guard rename(temp.path, url.path) == 0 else { throw LibraryError("更新 Antigravity 索引失败\n\(url.path)") }
+            #if os(Windows)
+            let replaced = sd_windows_replace(temp.diskPath, url.diskPath) == 1
+            #else
+            let replaced = rename(temp.path, url.path) == 0
+            #endif
+            guard replaced else { throw LibraryError("更新 Antigravity 索引失败\n\(url.path)") }
         }
     }
 }

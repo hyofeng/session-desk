@@ -55,11 +55,22 @@ public enum Provider: String, CaseIterable, Sendable {
     // 仅生成可供检查和复制的命令。绝不将消息、路径或标识符交给 shell 执行。
     func resumeCommand(for session: Session) -> String? {
         func quote(_ text: String) -> String {
+            #if os(Windows)
+            "'" + text.replacingOccurrences(of: "'", with: "''") + "'"
+            #else
             "'" + text.replacingOccurrences(of: "'", with: "'\"'\"'") + "'"
+            #endif
+        }
+        func environment(_ key: String, _ url: URL, command: String) -> String {
+            #if os(Windows)
+            return "$env:\(key) = \(quote(url.diskPath)); \(command)"
+            #else
+            return "env \(key)=\(quote(url.diskPath)) \(command)"
+            #endif
         }
         let id = session.id.value
         guard id.wholeMatch(of: /[a-zA-Z0-9][a-zA-Z0-9._-]*/) != nil else { return nil }
-        guard !session.file.path.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
+        guard !session.file.diskPath.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
         switch self {
         case .codex: return "codex resume \(id)"
         case .claude, .claudeDesktop: return "claude --resume \(id)"
@@ -67,14 +78,14 @@ public enum Provider: String, CaseIterable, Sendable {
         case .gemini: return "gemini --resume \(id)"
         case .grokbuild: return "grok --resume \(id)"
         case .opencode: return "opencode -s \(id)"
-        case .pi: return "pi --session " + quote(session.file.path)
-        case .omp: return "omp --resume " + quote(session.file.path)
+        case .pi: return "pi --session " + quote(session.file.diskPath)
+        case .omp: return "omp --resume " + quote(session.file.diskPath)
         case .mcode:
             guard let root = session.store?.root else { return nil }
-            return "env MINIMAX_DATA_DIR=\(quote(root.path)) mcode --session \(id)"
+            return environment("MINIMAX_DATA_DIR", root, command: "mcode --session \(id)")
         case .kimi:
             guard let root = session.store?.root else { return nil }
-            return "env KIMI_CODE_HOME=\(quote(root.path)) kimi --session \(id)"
+            return environment("KIMI_CODE_HOME", root, command: "kimi --session \(id)")
         case .copilot: return "copilot --resume=\(id)"
         case .codebuddy: return "codebuddy --resume \(id)"
         case .qoder: return (session.edition == "国内版" ? "qoderclicn" : "qodercli") + " --resume \(id)"

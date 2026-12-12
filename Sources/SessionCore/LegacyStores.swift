@@ -35,12 +35,12 @@ extension SessionStore {
                                 created: parseDate(time["created"]), updated: parseDate(time["updated"]))
         var parts = [String: [Object]]()
         var messages = [(time: Date, id: String, value: Object)]()
-        let prefix = root.appending(path: "message").path + "/"
+        let messageRoot = root.appending(path: "message")
         for url in dependencies {
             try Task.checkCancellation()
             let value = try jsonObject(Data(contentsOf: url))
             if let owner = value.string("sessionID"), owner != id { throw LibraryError("OpenCode 记录属于其他会话") }
-            if url.path.hasPrefix(prefix) {
+            if url.isInside(messageRoot) {
                 guard let key = value.string("id"), key == url.deletingPathExtension().lastPathComponent else {
                     throw LibraryError("OpenCode 消息路径与 ID 不一致")
                 }

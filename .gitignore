@@ -4,6 +4,11 @@
 dist/
 *.xcuserstate
 xcuserdata/
+Windows/**/bin/
+Windows/**/obj/
+Windows/vcpkg_installed/
+.vs/
+*.user
 
 # Local conversations, stores, exports and signing material
 .env
