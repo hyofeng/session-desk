@@ -41,6 +41,29 @@ jobs:
           git -C $tools checkout --quiet --detach $baseline
           & (Join-Path $tools 'bootstrap-vcpkg.bat') -disableMetrics
           "VCPKG_ROOT=$tools" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
-      - name: Build and test native core
+      - name: Build portable Windows x64 application
+        id: package
+        shell: pwsh
+        run: ./Scripts/build-windows.ps1
+      - name: Check WPF, engine protocol and isolated profiles
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./Scripts/test-windows.ps1
+      - name: Save rendered test windows
+        if: always() && steps.package.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Windows-UI-checks
+          path: .build/screens/*.png
+          retention-days: 3
+      - name: Validate native session tests
+        if: always() && !cancelled()
         shell: pwsh
         run: ./Scripts/windows-core.ps1 -Test
+      - name: Upload portable build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: SessionDesk-windows-x64
+          path: dist/SessionDesk-windows-x64/
+          if-no-files-found: error
+          retention-days: 14

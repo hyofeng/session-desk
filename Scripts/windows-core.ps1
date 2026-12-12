@@ -19,5 +19,14 @@ swift --version
 swift build -c release --product SessionDeskHost
 if ($Test) {
     Get-Command codex.exe,zstd.exe -ErrorAction Stop | Select-Object Name,Source
-    swift test -c release
+    # Swift 6.4.3 的 Windows Swift Build 发布版可能没有发现任何 @Test。
+    # 单独构建测试运行器，并检查实际执行数，空测试不能算通过。
+    $tests = Join-Path $root '.build/windows-tests'
+    $report = Join-Path $root '.build/windows-tests.log'
+    swift test --build-system native --scratch-path $tests --enable-swift-testing --disable-xctest 2>&1 |
+        Tee-Object -FilePath $report
+    $result = [regex]::Match((Get-Content -LiteralPath $report -Raw), 'Test run with (\d+) tests')
+    if (!$result.Success -or [int]$result.Groups[1].Value -lt 31) {
+        throw 'Swift Testing did not run the complete core test suite.'
+    }
 }
