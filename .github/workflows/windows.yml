@@ -30,12 +30,16 @@ jobs:
             throw 'Codex SHA-256 check failed'
           }
           $cli | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_PATH
-      - name: Fetch manifest baseline into the runner's vcpkg checkout
+      - name: Use matching vcpkg tools, ports and version database
         shell: pwsh
         run: |
           $baseline = (Get-Content Windows/vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
-          git -C $env:VCPKG_INSTALLATION_ROOT fetch --depth=1 https://github.com/microsoft/vcpkg.git $baseline
-          git -C $env:VCPKG_INSTALLATION_ROOT cat-file -e "${baseline}:versions/baseline.json"
+          $tools = Join-Path $env:RUNNER_TEMP 'session-desk-vcpkg'
+          git init -q $tools
+          git -C $tools fetch --depth=1 https://github.com/microsoft/vcpkg.git $baseline
+          git -C $tools checkout --quiet --detach $baseline
+          & (Join-Path $tools 'bootstrap-vcpkg.bat') -disableMetrics
+          "VCPKG_ROOT=$tools" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
       - name: Build and test native core
         shell: pwsh
         run: ./Scripts/windows-core.ps1 -Test
