@@ -1,0 +1,23 @@
+.build/
+.swiftpm/
+.DS_Store
+dist/
+*.xcuserstate
+xcuserdata/
+
+# Local conversations, stores, exports and signing material
+.env
+.env.*
+*.jsonl
+*.jsonl.zst
+*.jsonl.zstd
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.pem
+*.p12
+*.mobileprovision
+*.app/
+*.dmg
+*.xcarchive/
