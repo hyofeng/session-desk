@@ -67,3 +67,64 @@ import Testing
     let transcript = try Transcript.read(session)
     #expect(transcript.messages.map(\.text) == ["第一行\u{2028}第二行", longString])
 }
+
+@Test func sharedStreamPreservesLongLinesAcrossBufferBoundaries() throws {
+    let env = try TemporaryLibrary()
+    let dir = env.home.appending(path: "含空格的目录 A")
+    let input = dir.appending(path: "event-log.jsonl")
+    let lines = [
+        Data((String(repeating: "x", count: 65535) + "\n").utf8),
+        Data("\r\n".utf8),
+        Data((String(repeating: "会话", count: 55000) + "\r\n").utf8),
+        Data(String(repeating: "未换行", count: 20000).utf8)
+    ]
+    try env.write(lines.reduce(Data(), +), to: input)
+    let compressed = input.appendingPathExtension("zst")
+    let bin = try #require(installedTool("zstd"))
+    let result = try runCommand(bin, ["-q", input.diskPath, "-o", compressed.diskPath], locations: env.locations)
+    try #require(result.status == 0)
+    for url in [input, compressed] {
+        var received = [Data]()
+        try readLines(url) { data, number in
+            guard number <= lines.count else { throw LibraryError("读到了重复的末行") }
+            received.append(data)
+            return true
+        }
+        #expect(received.count == lines.count)
+        for (actual, expected) in zip(received, lines) { #expect(actual == expected) }
+        var numbers = [Int]()
+        try readLines(url, containing: ["未换行"]) { _, number in
+            numbers.append(number)
+            return true
+        }
+        #expect(numbers == [4])
+    }
+}
+
+@Test func componentBoundaryRejectsSiblingWithSameNamePrefix() throws {
+    let env = try TemporaryLibrary()
+    let parent = env.home.appending(path: "workspace")
+    let item = env.home.appending(path: "workspace-copy/session.jsonl")
+    #expect(!item.isInside(parent))
+    #expect(throws: LibraryError.self) { try checkPath(item, under: parent) }
+    #expect(!parent.isInside(parent))
+}
+
+#if os(Windows)
+@Test func windowsPathsAndResumeCommands() async throws {
+    let env = try TemporaryLibrary()
+    let path = env.home.appending(path: ".pi/agent/sessions/project 'Q'/session.jsonl")
+    try env.write([
+        ["type": "session", "version": 1, "id": "test-1", "cwd": #"C:\项目\demo"#],
+        ["type": "message", "message": ["role": "user", "content": "界面"]],
+    ], to: path)
+    let snapshot = try await env.library.scan()
+    let session = try #require(snapshot.sessions.first)
+    #expect(session.resumeCommand?.contains("project ''Q''") == true)
+    #expect(session.projectName == "demo")
+    #expect(!validComponent("text:alternate"))
+    #expect(!validComponent("a."))
+    #expect(try FileStamp.file(path).regular)
+    #expect(env.locations.desktop.diskPath.hasSuffix(#"AppData\Roaming\Claude\claude-code-sessions"#))
+}
+#endif

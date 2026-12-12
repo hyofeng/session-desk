@@ -73,8 +73,9 @@ int sd_windows_stamp(const char *path, SDWindowsStamp *stamp) {
 }
 
 int sd_windows_busy(const char *path) {
-    // 仅允许已有的只读句柄。共享冲突、权限不足和检查期间消失的文件都阻止删除。
-    HANDLE file = open_existing(path, 0, FILE_SHARE_READ);
+    // 只请求属性信息的句柄不会触发 Windows 的内容共享检查。请求实际读取权，
+    // 并且不共享写入或删除权限，已有写入者会导致 ERROR_SHARING_VIOLATION。
+    HANDLE file = open_existing(path, GENERIC_READ, FILE_SHARE_READ);
     if (file == INVALID_HANDLE_VALUE) return (int)GetLastError();
     CloseHandle(file);
     return 0;

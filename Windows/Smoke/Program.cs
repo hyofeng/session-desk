@@ -21,9 +21,9 @@ internal static class Program
         using var profile = new TestProfile();
         var host = Path.Combine(AppContext.BaseDirectory, "engine", "SessionDeskHost.exe");
         Task.Run(() => profile.VerifyAsync(host)).WaitAsync(TimeSpan.FromSeconds(90)).GetAwaiter().GetResult();
-        Application.ResourceAssembly = typeof(App).Assembly;
         var app = new App();
         app.InitializeComponent();
+        app.StartupUri = new Uri("/SessionDesk;component/MainWindow.xaml", UriKind.Relative);
         app.Startup += (_, _) => app.Dispatcher.InvokeAsync(RunUi, DispatcherPriority.ApplicationIdle);
         app.Run();
         return exitStatus;

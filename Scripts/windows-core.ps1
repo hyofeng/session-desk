@@ -26,7 +26,7 @@ if ($Test) {
     swift test --build-system native --scratch-path $tests --enable-swift-testing --disable-xctest 2>&1 |
         Tee-Object -FilePath $report
     $result = [regex]::Match((Get-Content -LiteralPath $report -Raw), 'Test run with (\d+) tests')
-    if (!$result.Success -or [int]$result.Groups[1].Value -lt 31) {
+    if (!$result.Success -or [int]$result.Groups[1].Value -lt 34) {
         throw 'Swift Testing did not run the complete core test suite.'
     }
 }
