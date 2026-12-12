@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -13,13 +14,19 @@ namespace SessionDesk;
 
 public partial class MainWindow
 {
+    // 和共享索引一致，正文定位忽略大小写和变音符。高亮长度按实际命中的文本计算。
+    private static int MatchOffset(string text, string term, out int length) =>
+        CultureInfo.InvariantCulture.CompareInfo.IndexOf(text.AsSpan(), term.AsSpan(),
+            CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace, out length);
+
     private void ShowTranscript()
     {
         if (current == null) return;
         reading = transcript.Where(line => line.Role != "progress" || ShowProgress.IsChecked == true)
             .Select(line => new ReadingLine(line, clients[current.Client].Name)).ToArray();
-        hits = !FullText || Query.Length == 0 ? [] :
-            reading.Index().Where(pair => pair.Item.Text.Contains(Query, StringComparison.OrdinalIgnoreCase))
+        var term = Query;
+        hits = !FullText || term.Length == 0 ? [] :
+            reading.Index().Where(pair => pair.Item.Line.Role != "progress" && MatchOffset(pair.Item.Text, term, out _) >= 0)
                 .Select(pair => pair.Index).ToArray();
         Messages.ItemsSource = reading;
         LineCount.Text = $"{reading.Length} 条消息";
@@ -31,7 +38,7 @@ public partial class MainWindow
         else if (reading.Length > 0) Messages.ScrollIntoView(reading[0]);
     }
 
-    private static T? Descendant<T>(DependencyObject? parent) where T : DependencyObject
+    internal static T? Descendant<T>(DependencyObject? parent) where T : DependencyObject
     {
         if (parent == null) return null;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); ++i)
@@ -48,22 +55,23 @@ public partial class MainWindow
         if (hits.Length == 0) return;
         cursor = (index + hits.Length) % hits.Length;
         HitCount.Text = $"匹配消息 {cursor + 1} / {hits.Length}";
-        var target = reading[hits[cursor]];
-        Messages.ScrollIntoView(target);
+        var target = hits[cursor];
+        Messages.ScrollIntoView(reading[target]);
         var version = readVersion;
         var term = Query;
         Dispatcher.InvokeAsync(() =>
         {
-            if (closed || version != readVersion || term != Query) return;
-            var item = Messages.ItemContainerGenerator.ContainerFromItem(target);
+            if (closed || version != readVersion || term != Query || hits.Length == 0 || hits[cursor] != target) return;
+            Messages.UpdateLayout();
+            var item = Messages.ItemContainerGenerator.ContainerFromIndex(target);
             if (Descendant<TextBox>(item) is not TextBox box) return;
-            var offset = box.Text.IndexOf(term, StringComparison.OrdinalIgnoreCase);
-            if (offset >= 0)
+            var offset = MatchOffset(box.Text, term, out var length);
+            if (offset >= 0 && length > 0)
             {
-                box.Select(offset, term.Length);
+                box.Select(offset, length);
                 box.BringIntoView(box.GetRectFromCharacterIndex(offset));
             }
-        }, DispatcherPriority.Loaded);
+        }, DispatcherPriority.ContextIdle);
     }
 
     private void ChangeProgress(object sender, RoutedEventArgs e) => ShowTranscript();

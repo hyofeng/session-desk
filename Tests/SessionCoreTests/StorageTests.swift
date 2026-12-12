@@ -70,20 +70,22 @@ import Testing
 
 @Test func sharedStreamPreservesLongLinesAcrossBufferBoundaries() throws {
     let env = try TemporaryLibrary()
-    let dir = env.home.appending(path: "含空格的目录 A")
-    let input = dir.appending(path: "event-log.jsonl")
     let lines = [
         Data((String(repeating: "x", count: 65535) + "\n").utf8),
         Data("\r\n".utf8),
         Data((String(repeating: "会话", count: 55000) + "\r\n").utf8),
         Data(String(repeating: "未换行", count: 20000).utf8)
     ]
-    try env.write(lines.reduce(Data(), +), to: input)
-    let compressed = input.appendingPathExtension("zst")
+    // Windows 版 zstd CLI 可能只支持当前代码页。先生成样本，再让实际读取器打开中文路径。
+    let samples = env.home.appending(path: "samples")
+    try env.write(lines.reduce(Data(), +), to: samples.appending(path: "event-log.jsonl"))
     let bin = try #require(installedTool("zstd"))
-    let result = try runCommand(bin, ["-q", input.diskPath, "-o", compressed.diskPath], locations: env.locations)
-    try #require(result.status == 0)
-    for url in [input, compressed] {
+    let result = try runCommand(bin, ["-q", "samples/event-log.jsonl"], locations: env.locations)
+    try #require(result.status == 0, "zstd: \(result.output)")
+    let dir = env.home.appending(path: "含空格的目录 A")
+    try FileManager.default.moveItem(at: samples, to: dir)
+    let input = dir.appending(path: "event-log.jsonl")
+    for url in [input, input.appendingPathExtension("zst")] {
         var received = [Data]()
         try readLines(url) { data, number in
             guard number <= lines.count else { throw LibraryError("读到了重复的末行") }

@@ -1,14 +1,11 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Threading;
-using Microsoft.Win32;
+using System.Windows.Media.Imaging;
 
 namespace SessionDesk;
 
@@ -41,6 +38,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AppMark.Source = Icon is BitmapFrame { Decoder: { } decoder }
+            ? decoder.Frames.MaxBy(frame => frame.PixelWidth) : Icon;
         SessionList.ContextMenu = new ContextMenu();
         SessionList.ContextMenuOpening += OpenContext;
     }
@@ -321,17 +320,24 @@ public partial class MainWindow : Window
         rows = ordered.Select(s => new SessionRow(s, clients[s.Client].Name,
             snippets?.GetValueOrDefault(s.Key) ?? (s.Preview.Length > 0 ? s.Preview : s.Relation), stars.Contains(s.Key))).ToArray();
         var previous = current?.Key;
+        // 搜索分批返回时，保留用户已选中的会话，避免刷新把多选变成第一条。
+        var batch = partial && SessionList.SelectedItems.Count > 1
+            ? Selected.Select(s => s.Key).ToHashSet() : null;
         rebinding = true;
         try
         {
             SessionList.ItemsSource = rows;
-            SessionList.SelectedItem = rows.FirstOrDefault(s => s.Key == previous) ?? rows.FirstOrDefault();
+            if (batch != null)
+            {
+                foreach (var row in rows.Where(r => batch.Contains(r.Key))) SessionList.SelectedItems.Add(row);
+            }
+            else SessionList.SelectedItem = rows.FirstOrDefault(s => s.Key == previous) ?? rows.FirstOrDefault();
         }
         finally { rebinding = false; }
         Count.Text = rows.Length.ToString();
         ListEmpty.Text = rows.Length > 0 ? "" : searching ? "正在查找正文…" :
             Query.Length > 0 ? "没有匹配的对话" : "没有对话\n可在「全部来源」查看存储位置";
-        if (!partial || (SessionList.SelectedItem as SessionRow)?.Key != previous) SelectRows();
+        if (!partial || batch != null || (SessionList.SelectedItem as SessionRow)?.Key != previous) SelectRows();
     }
 
     private Session[] Selected => SessionList.SelectedItems.Cast<SessionRow>().Select(row => row.Session).ToArray();
@@ -348,6 +354,8 @@ public partial class MainWindow : Window
         BatchBar.Visibility = Show(selection.Length > 1);
         BatchCount.Text = $"已选 {selection.Length} 条";
         transcript = [];
+        reading = [];
+        hits = [];
         UpdateActions();
         Messages.ItemsSource = null;
         var version = ++readVersion;

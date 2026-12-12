@@ -14,7 +14,7 @@
                 <ColumnDefinition Width="220"/><ColumnDefinition/><ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Image Source="SessionDesk.ico" Width="34" Height="34" Margin="0,0,8,0"/>
+                <Image x:Name="AppMark" Width="34" Height="34" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
                 <TextBlock Text="Session Desk" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </StackPanel>
             <Grid Grid.Column="1" MaxWidth="580" Margin="8,0,18,0" Height="38">
