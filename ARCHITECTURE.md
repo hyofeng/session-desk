@@ -1,6 +1,6 @@
 # Session Desk 架构
 
-应用由 SwiftUI 窗口、会话核心和本地文件读取器组成。客户端无需运行。浏览时读取应用支持的会话文件或数据库，删除时才会调用相应的清理逻辑。界面和应用核心之间传递会话标识，界面无法指定任意待删除路径。
+macOS 和 Windows 分别提供原生桌面界面，共享 Swift 会话核心和本地文件读取器。浏览时读取应用支持的会话文件或数据库，原客户端无需运行。只有确认删除时才会调用相应的清理逻辑。界面和应用核心之间传递会话标识，界面无法指定任意待删除路径。
 
 ## 从发现到阅读
 
@@ -8,7 +8,7 @@
 2. `SessionLibrary` 在 actor 内组织扫描，按客户端隔离读取错误。Codex、Claude 和 Antigravity CLI 由专用目录解析器管理关联关系。其他文件与共享数据库由 `StoreCatalog` 根据 `SessionStore` 识别。
 3. `SessionID` 区分来源与原生 ID。新增存储还纳入文件路径的 SHA-256 指纹，分开处理来自不同版本或工作区的相同 ID。Claude Desktop 按元数据挂到 Claude Code 的逻辑记录上，保留原来的收藏和删除身份。
 4. `Transcript.read` 解析可见消息。不同客户端有不同的历史规则，包括 Codex 继承片段、Pi 叶节点、Gemini 回退事件、Kimi 分支切换、Hermes 可见性与 OpenCode 混合版本。未知或不完整的数据会产生提示，应用不会推测缺失的消息。
-5. `Desk` 在主线程维护当前视图、查询和选中项。`TranscriptIndex` 仅在全文检索时按需加载正文，限制并行读取数量，以文件指纹识别旧缓存。缓存不写入磁盘。
+5. macOS 的 `Desk` 与 Windows 的 `MainWindow` 分别在界面线程维护查询、列表和选中项。`TranscriptIndex` 仅在全文检索时按需加载正文，限制并行读取数量，以文件指纹识别旧缓存。缓存不写入磁盘。
 
 ## 删除边界
 
@@ -20,9 +20,20 @@
 
 ## macOS 与 Windows
 
-已交付的是 macOS 原生应用。`Locations.Platform` 区分 macOS 和 Windows 的应用数据目录，并对 Claude Desktop、Hermes 等关键位置做了路径测试。路径测试不等于 Windows 客户端验收。
+macOS 直接由 SwiftUI 调用 `SessionLibrary`。Windows 的 WPF 窗口启动同包的 `engine\SessionDeskHost.exe`。每个窗口对应一个引擎，进程间以 UTF-8 JSON 行通信，不监听端口。引擎持有扫描快照、搜索索引和单次删除计划，客户端仅能请求当前快照中的键。预览票据在刷新、取消、替换计划或使用后失效。关闭窗口时关闭标准输入，子进程随之退出。
 
-下一平台需要接入 Windows 原生窗口、访达与剪贴板的对应服务、进程和文件占用检查、路径与文件身份校验，以及适配的 C/C++ 依赖与打包流程。当前 `Darwin`、`funopen`、`fgetln`、`lsof`、`flock`、`CryptoKit` 和 Apple 框架均属于移植时需核对的平台依赖。在真实 Windows 文件系统验证之前，不启用该平台的写入操作。
+两端复用相同的解析器、数据库访问、搜索和删除重检。`Locations.Platform` 确定配置目录。Windows 使用用户配置文件、漫游数据和本地应用数据目录。Windows 的路径参数按 PowerShell 规则引用，恢复命令只允许复制。客户端不会执行来自会话记录的命令或链接。
+
+- `CSessionStream` 使用可复用的行缓冲处理普通和 zstd 日志，跨块拼接超长行，保留换行符和 Codex 的字节边界。
+- macOS 通过 `lstat`、`lsof`、`flock` 和 `rename` 检查文件身份、写入占用、会话锁和替换索引。
+- Windows 通过 Win32 宽字符 API 处理路径，按卷序列号、文件索引、大小和时间重检。删除前逐级排除重解析点，包括目录联接。占用检查使用共享模式，Antigravity 的已有锁使用 `LockFileEx`，索引通过 `ReplaceFileW` 更新。
+- Windows 桌面界面使用 .NET 自包含发布。打包时检查 Swift 引擎导入的 DLL，把 Swift 与 VC 运行库放在引擎旁。
+
+## Windows 集成验证
+
+`Scripts/test-windows.ps1` 将便携包复制到含中文和空格的新目录，运行时只保留系统目录的 `PATH`。`Windows/Smoke` 从隔离配置启动打包后的引擎和应用，检查启动与正常退出。它用实际的 Kimi 和 Copilot 文件格式检查搜索、导出、只读保护、预览过期和删除范围，再驱动 WPF 控件检查收藏、筛选、正文定位和批量取消。测试截图只包含临时样本。
+
+Swift 测试单独由 `Scripts/windows-core.ps1 -Test` 运行，包含真实 Codex CLI、SQLite、占用检测、路径边界和压缩日志。工作流核实执行的测试数量，防止测试发现失败时上传未经验证的程序。
 
 ## 格式依据
 
